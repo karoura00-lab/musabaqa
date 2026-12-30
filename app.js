@@ -22,6 +22,87 @@ function toast(msg) {
   toast._t = setTimeout(() => toastEl.classList.remove('show'), 2600);
 }
 
+// ---------------------------------------------- لمسات بلس: ناعمة ومحدودة
+// قاعدة: مشترك ميشوفش حاجة. اللي شاف رسالة النهاردة وضغط «مش دلوقتي» مش هتظهرله تاني النهاردة.
+// وفي الجلسة الواحدة رسالة واحدة بالكتير.
+const plusMoment = { info: null, shownThisSession: false };
+const dayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+const readFlag = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const writeFlag = (k, v) => { try { localStorage.setItem(k, v); } catch { /* وضع خاص */ } };
+const plusDismissedToday = () => readFlag('msq_plus_off') === dayKey();
+function dismissPlusToday() { writeFlag('msq_plus_off', dayKey()); plusMoment.shownThisSession = true; }
+async function plusInfo() {
+  if (!plusMoment.info) {
+    try { plusMoment.info = await api('plus/state'); } catch { plusMoment.info = { premium: true }; }
+  }
+  return plusMoment.info;
+}
+async function canUpsell() {
+  const p = await plusInfo();
+  return !p.premium && !plusDismissedToday() && !plusMoment.shownThisSession;
+}
+function plusOfferLine(p) {
+  return `مسابقات بلا حد بدل ${num(p.freeRunsPerDay)} في اليوم، والمستوى الصعب، وموضوع «حساب سريع»`;
+}
+
+function upsellSheet({ title, body, note }) {
+  if (document.getElementById('upsell')) return;
+  plusMoment.shownThisSession = true;
+  const el = document.createElement('div');
+  el.id = 'upsell';
+  el.className = 'upsell';
+  el.innerHTML = `<div class="upsellCard" role="dialog" aria-modal="true" aria-label="مسابقة بلس">
+      <h2>${esc(title)}</h2>
+      <p>${esc(body)}</p>
+      ${note ? `<p class="small muted">${esc(note)}</p>` : ''}
+      <div class="upsellBtns">
+        <a class="btn gold" href="#/plus" id="upsellGo">اعرف عن Plus</a>
+        <button class="btn ghost" id="upsellNo" type="button">مش دلوقتي</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  el.querySelector('#upsellNo').addEventListener('click', () => { dismissPlusToday(); el.remove(); });
+  el.querySelector('#upsellGo').addEventListener('click', () => el.remove());
+}
+
+// ---------------------------------------------------------------- أصوات اللعب
+// ملفات صغيرة جوه التطبيق (تشتغل أوفلاين). بنستخدم عناصر Audio عادية — مش WebAudio —
+// عشان الموبايل في الوضع الصامت يفضل صامت، من غير ما نعمل حاجة "بالعافية".
+const SFX = {
+  correct: '/sfx/correct.mp3',
+  wrong: '/sfx/wrong.mp3',
+  good: '/sfx/result-good.mp3',
+  mid: '/sfx/result-mid.mp3',
+};
+const sfxOn = () => { try { return localStorage.getItem('msq_sfx') !== '0'; } catch { return true; } };
+const sfxCache = {};
+function playSfx(name) {
+  if (!sfxOn()) return;
+  try {
+    const a = sfxCache[name] || (sfxCache[name] = new Audio(SFX[name]));
+    a.currentTime = 0;
+    a.volume = 0.9;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => { /* المتصفح منع التشغيل أو الجهاز صامت */ });
+  } catch { /* مفيش صوت؟ مش مشكلة */ }
+}
+function setSfx(on) {
+  try { localStorage.setItem('msq_sfx', on ? '1' : '0'); } catch { /* وضع خاص */ }
+  document.querySelectorAll('[data-sfx]').forEach((b) => {
+    b.textContent = on ? '🔊' : '🔇';
+    b.setAttribute('aria-label', on ? 'الصوت شغال — اضغط للكتم' : 'الصوت مكتوم — اضغط للتشغيل');
+    b.setAttribute('aria-pressed', on ? 'false' : 'true');
+  });
+}
+function wireSfxButtons() {
+  document.querySelectorAll('[data-sfx]').forEach((b) => {
+    if (b.dataset.wired) return;
+    b.dataset.wired = '1';
+    b.addEventListener('click', () => setSfx(!sfxOn()));
+  });
+  setSfx(sfxOn());
+}
+
 async function api(path, opts = {}) {
   const res = await fetch('/api/' + path, {
     method: opts.method || 'GET',
@@ -35,6 +116,7 @@ async function api(path, opts = {}) {
     const err = new Error((data && data.error) || 'حصل خطأ');
     err.field = data && data.field;
     err.status = res.status;
+    err.data = data || null;
     throw err;
   }
   return data;
@@ -164,10 +246,31 @@ async function viewDashboard() {
         <button class="btn gold" type="submit">أضف</button>
       </form>
     </div>
+    <div class="card" id="plusCard">
+      <h2>مسابقة بلس</h2>
+      <p class="muted" id="plusLine">مسابقات بلا حد، المستوى الصعب، وموضوع «حساب سريع».</p>
+      <a class="btn gold" href="#/plus" id="plusBtn">اعرف بلس</a>
+    </div>
     <div class="row">
       <a class="btn ghost" href="#/family">ترتيب العيلة</a>
       <button class="btn ghost" id="signout">خروج</button>
     </div>`;
+
+  api('plus/state').then((p) => {
+    const line = document.getElementById('plusLine');
+    const btn = document.getElementById('plusBtn');
+    if (!line || !btn) return;
+    if (p.premium) {
+      const card = document.getElementById('plusCard');
+      if (card) card.remove();
+      return;
+    } else if (p.pending) {
+      line.textContent = 'طلبك مستني التفعيل — أول ما نأكّده هيشتغل على طول.';
+      btn.textContent = 'حالة الطلب';
+    } else {
+      line.textContent = `فاضل ${num(p.runsLeft)} مسابقة النهاردة في الخطة المجانية. بلس = بلا حد + المستوى الصعب + «حساب سريع».`;
+    }
+  }).catch(() => {});
 
   document.getElementById('childForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -211,7 +314,7 @@ async function viewPlay(childId) {
         <button class="topic" data-topic="${esc(t.id)}">
           <span class="te">${esc(t.emoji)}</span>
           <b>${esc(t.name)}</b>
-          <span class="muted">${num(t.perRun)} أسئلة</span>
+          <span class="muted">${t.plus ? '🔒 بلس' : num(t.perRun) + ' أسئلة'}</span>
         </button>`).join('')}
     </div>
     <div id="levels"></div>`;
@@ -241,7 +344,27 @@ async function startRun(child, topic, level) {
       question: data.question, index: 0, points: 0, streak: 0, locked: false,
     };
     renderQuestion(child);
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    if (err.status === 402) {
+      const d = err.data || {};
+      const p = await plusInfo();
+      if (d.limit) {
+        upsellSheet({
+          title: 'خلصت مسابقاتك المجانية النهاردة',
+          body: `استعملت ${num(d.used)} من ${num(d.limit)} مسابقات في الخطة المجانية. بلس بيفتحلك ${plusOfferLine(p)}.`,
+          note: `الاشتراك ${num(p.price)} جنيه — دفعة واحدة على إنستاباي، والتفعيل بإيد.`,
+        });
+      } else {
+        upsellSheet({
+          title: 'ده الجزء اللي في بلس',
+          body: `${d.error || 'ده في بلس'} — وباقي اللي بيفتحه: ${plusOfferLine(p)}.`,
+          note: `الاشتراك ${num(p.price)} جنيه — دفعة واحدة على إنستاباي، والتفعيل بإيد.`,
+        });
+      }
+      return;
+    }
+    toast(err.message);
+  }
 }
 
 function stopTimer() {
@@ -259,6 +382,7 @@ function renderQuestion(child) {
       <div class="qhead">
         <span class="pill">${esc(topicMeta(r.topic).name)} · ${esc(levelName(r.level))}</span>
         <span class="pill">سؤال ${num(r.index + 1)} من ${num(r.total)}</span>
+        <button class="sfxBtn" type="button" data-sfx aria-pressed="false" aria-label="الصوت">🔊</button>
       </div>
       <div class="progress"><i id="pbar" style="width:${pct}%"></i></div>
       <div class="qmeta">
@@ -296,6 +420,7 @@ function renderQuestion(child) {
     if (!btn || r.locked) return;
     answer(btn.dataset.c, false, btn);
   });
+  wireSfxButtons();
 }
 
 async function answer(choice, timedOut, btn) {
@@ -323,6 +448,7 @@ async function answer(choice, timedOut, btn) {
       : (timedOut ? 'خلص الوقت.' : 'مش صح.');
     const ex = document.getElementById('explain');
     if (ex) ex.textContent = `الإجابة الصح: ${data.answer} — ${data.explain}`;
+    playSfx(data.correct ? 'correct' : 'wrong');
 
     setTimeout(() => {
       if (data.next) {
@@ -385,9 +511,30 @@ async function finishRun() {
       <div class="row">
         <a class="btn" href="#/play/${result.child.id}">جولة تانية</a>
         <a class="btn ghost" href="#/child/${result.child.id}">شوف التقدّم</a>
+        <button class="btn ghost sfxWide" type="button" data-sfx aria-pressed="false" aria-label="الصوت">🔊</button>
       </div>
       <p style="margin-top:10px"><a class="btn ghost" href="#/dashboard">لوحة العيلة</a></p>
     </div>`;
+
+  playSfx(result.score >= 80 ? 'good' : 'mid');
+  wireSfxButtons();
+
+  // سطر واحد ناعم تحت النتيجة — مرة واحدة في الجلسة، ومش للمشتركين.
+  const p = await plusInfo();
+  if (!p.premium && !plusDismissedToday() && !plusMoment.shownThisSession) {
+    plusMoment.shownThisSession = true;
+    const firstTime = readFlag('msq_plus_first') !== '1';
+    if (firstTime) writeFlag('msq_plus_first', '1');
+    const line = document.createElement('p');
+    line.className = 'plusLine';
+    line.innerHTML = `${firstTime ? 'عايز المزيد؟' : 'عايز تكمل؟'} بلس بيفتح ${plusOfferLine(p)}.
+      <a href="#/plus">اعرف عن Plus</a>
+      <button type="button" class="linklike" id="plusNo">مش دلوقتي</button>`;
+    const quiz = view.querySelector('.quiz');
+    if (quiz) quiz.appendChild(line);
+    const no = line.querySelector('#plusNo');
+    if (no) no.addEventListener('click', () => { dismissPlusToday(); line.remove(); });
+  }
 }
 
 // --------------------------------------------------------------- progress
@@ -436,6 +583,106 @@ async function viewChild(childId) {
       <h2>آخر الجولات</h2>
       ${rows}
     </div>`;
+}
+
+
+// --------------------------------------------------------------- مسابقة بلس
+async function viewPlus() {
+  view.innerHTML = `<div class="loading">بنجيب تفاصيل بلس…</div>`;
+  let p;
+  try { p = await api('plus/state'); } catch (err) {
+    if (err.status === 401) { state.user = null; location.hash = '#/'; return; }
+    throw err;
+  }
+  const price = num(p.price);
+  const status = p.premium
+    ? `<div class="card" style="border-color:#22c55e">
+         <h2>بلس شغال ✓</h2>
+         <p class="muted">${p.premiumUntil
+           ? `اشتراكك شغال لحد ${new Date(p.premiumUntil).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })}`
+           : 'اشتراكك مدى الحياة — بلا حد.'}</p>
+       </div>`
+    : p.pending
+      ? `<div class="card" style="border-color:#fbbf24">
+           <h2>طلبك وصل ✓</h2>
+           <p class="muted">مستني تفعيل من الإدارة. أول ما يتفعّل، بلس هيشتغل على طول على حسابك.</p>
+           <p class="muted">رقم الطلب: <bdi>${num(p.pending.id)}</bdi> · ${new Date(p.pending.createdAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+         </div>`
+      : '';
+
+  view.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <a class="btn ghost small" href="#/dashboard">رجوع</a>
+      <span class="pill">${num(p.runsLeft === null ? 0 : p.runsLeft)} مسابقة فاضلة النهاردة</span>
+    </div>
+    <h1>مسابقة بلس</h1>
+    <p class="lede">دفعة واحدة على إنستاباي، والتفعيل بإيد — من غير كروت ولا اشتراك تلقائي.</p>
+    ${status}
+    <div class="card">
+      <h2>اللي بياخده المشترك</h2>
+      <table class="plusTable">
+        <thead><tr><th></th><th>مجانًا</th><th>بلس</th></tr></thead>
+        <tbody>
+          ${p.features.map((f) => `<tr><td>${esc(f.title)}</td><td class="muted">${esc(f.free)}</td><td><b>${esc(f.plus)}</b></td></tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    ${p.premium ? '' : `
+    <div class="card">
+      <h2>السعر</h2>
+      <p style="font-size:28px;margin:0 0 4px"><b>${price} جنيه</b></p>
+      <p class="muted">دفعة واحدة. مدة الاشتراك بتتحدد وقت التفعيل (شهر / سنة / مدى الحياة).</p>
+      <a class="btn gold" href="${esc(p.payUrl)}" target="_blank" rel="noopener">افتح لينك الدفع على إنستاباي</a>
+      <p class="muted" style="margin-top:10px">أو حوّل على: <bdi><b>${esc(p.payHandle)}</b></bdi></p>
+    </div>
+    ${p.pending ? '' : `
+    <div class="card">
+      <h2>بعد ما تحوّل</h2>
+      <form id="plusForm">
+        <div class="field"><label for="psname">الاسم اللي حوّلت بيه</label><input id="psname" autocomplete="name" required></div>
+        <div class="field"><label for="psphone">رقم الموبايل اللي حوّلت منه</label><input id="psphone" type="tel" inputmode="tel" dir="ltr" required></div>
+        <div class="field"><label for="ref">رقم عملية التحويل (اختياري لو رفعت صورة)</label>
+          <input id="ref" placeholder="مثال: 123456789" inputmode="numeric"></div>
+        <div class="field"><label for="receipt">أو صورة الإيصال</label>
+          <input id="receipt" type="file" accept="image/*"></div>
+        <p class="err" id="err"></p>
+        <button class="btn" type="submit">دفعت — ابعت الطلب</button>
+      </form>
+      <p class="muted" style="margin-top:8px">مفيش تأكيد تلقائي: الطلب بيتسجل وبنتأكد منه بإيد.</p>
+    </div>`}`}`;
+
+  const form = document.getElementById('plusForm');
+  if (form) form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    const errEl = document.getElementById('err');
+    errEl.textContent = '';
+    const reference = document.getElementById('ref').value.trim();
+    const file = document.getElementById('receipt').files[0];
+    btn.disabled = true;
+    btn.textContent = 'بنبعت…';
+    try {
+      let receipt = '';
+      if (file) {
+        if (file.size > 600000) throw new Error('الصورة كبيرة — صوّرها تاني بجودة أقل');
+        receipt = await new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result));
+          fr.onerror = () => reject(new Error('مش قادر أقرا الصورة'));
+          fr.readAsDataURL(file);
+        });
+      }
+      await api('plus/request', { method: 'POST', body: { reference, receipt,
+        senderName: (document.getElementById('psname') || {}).value || '',
+        senderPhone: (document.getElementById('psphone') || {}).value || '' } });
+      toast('وصلنا طلبك ✓');
+      await viewPlus();
+    } catch (err) {
+      errEl.textContent = err.message;
+      btn.disabled = false;
+      btn.textContent = 'دفعت — ابعت الطلب';
+    }
+  });
 }
 
 async function viewFamily() {
@@ -489,6 +736,7 @@ async function route() {
 
     if (hash === '#/dashboard') return viewDashboard();
     if (hash === '#/family') return viewFamily();
+    if (hash === '#/plus') return viewPlus();
 
     const play = hash.match(/^#\/play\/(\d+)$/);
     if (play) return viewPlay(play[1]);
