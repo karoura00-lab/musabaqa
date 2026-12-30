@@ -21,6 +21,13 @@
   .tools { display: flex; gap: 8px; margin: 10px 0; }
   .tools input { flex: 1; }
   #login { max-width: 380px; margin: 40px auto; }
+  .tabs { display: flex; gap: 6px; margin: 10px 0 14px; flex-wrap: wrap; }
+  .tabs button { border: 2px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-weight: 700;
+    padding: 8px 14px; border-radius: 999px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--accent, #6d28d9); color: #fff; border-color: var(--accent, #6d28d9); }
+  td.acts { display: flex; gap: 6px; align-items: center; }
+  td.acts select { padding: 6px; border-radius: 8px; border: 2px solid var(--line); font: inherit; font-size: 13px; }
+  .ok { color: #15803d; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -76,7 +83,25 @@ function loginScreen(message = '') {
   });
 }
 
+let tab = 'users';
+let plusStatus = 'pending';
+const TABS = [['users', 'المستخدمين'], ['plus', 'طلبات Plus'], ['settings', 'الإعدادات']];
+
+function tabsHtml() {
+  return `<div class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
+}
+
+function wireTabs() {
+  view.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; load(); }));
+}
+
 async function load() {
+  if (tab === 'plus') return loadPlus();
+  if (tab === 'settings') return loadSettings();
+  return loadUsers();
+}
+
+async function loadUsers() {
   view.innerHTML = '<div class="loading">لحظة…</div>';
   let data;
   try {
@@ -92,6 +117,7 @@ async function load() {
 
   view.innerHTML = `
     <h1>المستخدمين</h1>
+    ${tabsHtml()}
     <div class="stats">
       <div class="stat"><b>${num(t.users)}</b><span>مسجل</span></div>
       <div class="stat"><b>${num(t.new7)}</b><span>جديد آخر ٧ أيام</span></div>
@@ -117,7 +143,7 @@ async function load() {
         <tbody>
           ${users.map((u) => `<tr>
             <td class="email">${esc(u.email)}</td>
-            <td>${esc(u.name)}</td>
+            <td>${esc(u.name)}${u.premium ? ' <span class="badge ok">بلس</span>' : ''}</td>
             <td>${fmt(u.created_at)}</td>
             <td>${fmt(u.last_activity || u.last_seen)}</td>
             <td>${num(u.children)}</td>
@@ -128,6 +154,7 @@ async function load() {
       </table>
     </div>`;
 
+  wireTabs();
   view.querySelector('#q').addEventListener('input', (e) => {
     query = e.target.value;
     clearTimeout(window.__t);
@@ -137,6 +164,124 @@ async function load() {
   view.querySelector('#logout').addEventListener('click', async () => {
     await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
     loginScreen();
+  });
+}
+
+
+async function loadPlus() {
+  view.innerHTML = '<div class="loading">لحظة…</div>';
+  let data;
+  try {
+    data = await api('/api/admin/plus?status=' + plusStatus);
+  } catch (ex) {
+    if (ex.status === 401) return loginScreen();
+    view.innerHTML = `<div class="card">${esc(ex.message)}</div>`;
+    return;
+  }
+  const LABEL = { pending: 'مستنية', active: 'مفعّلة', rejected: 'مرفوضة', all: 'الكل' };
+  const rows = data.requests || [];
+  view.innerHTML = `
+    <h1>طلبات Plus</h1>
+    ${tabsHtml()}
+    <div class="tools">
+      ${['pending', 'active', 'rejected', 'all'].map((s) => `<button class="btn ghost small" data-st="${s}" ${plusStatus === s ? 'disabled' : ''}>${LABEL[s]} (${num(data.counts[s] || 0)})</button>`).join('')}
+    </div>
+    <div class="wrap">
+      <table class="plusTable">
+        <thead><tr><th>#</th><th>الإيميل</th><th>المبلغ</th><th>المُرسل</th><th>رقم العملية</th><th>الإيصال</th><th>الحالة</th><th>وصل</th><th>إجراء</th></tr></thead>
+        <tbody>
+          ${rows.map((r) => `<tr>
+            <td data-l="#">${num(r.id)}</td>
+            <td class="email" data-l="الإيميل">${esc(r.email)}</td>
+            <td data-l="المبلغ">${num(r.amount)} ج</td>
+            <td data-l="المُرسل">${esc(r.senderName || '—')}<br><span class="email" dir="ltr">${esc(r.senderPhone || '')}</span></td>
+            <td class="email" data-l="رقم العملية">${esc(r.reference || '—')}</td>
+            <td data-l="الإيصال">${r.hasReceipt ? `<a href="/api/admin/plus/receipt?id=${r.id}" target="_blank" rel="noopener">شوف الصورة</a>` : '—'}</td>
+            <td data-l="الحالة">${r.status === 'active' ? `<span class="badge ok">مفعّلة${r.premiumUntil ? ' لحد ' + fmt(r.premiumUntil) : ' مدى الحياة'}</span>`
+                 : r.status === 'rejected' ? '<span class="badge bad">مرفوضة</span>' : '<span class="badge">مستنية</span>'}</td>
+            <td data-l="وصل">${fmt(r.createdAt)}</td>
+            <td class="acts" data-l="إجراء">
+              ${r.status === 'pending' ? `
+                <select data-dur="${r.id}">
+                  <option value="month">شهر</option>
+                  <option value="year">سنة</option>
+                  <option value="life">مدى الحياة</option>
+                </select>
+                <button class="btn small" data-act="activate" data-id="${r.id}">فعّل</button>
+                <button class="btn ghost small" data-act="reject" data-id="${r.id}">ارفض</button>`
+                : '<span class="muted">—</span>'}
+            </td>
+          </tr>`).join('') || '<tr><td colspan="8" class="muted">مفيش طلبات في الحالة دي.</td></tr>'}
+        </tbody>
+      </table>
+    </div>`;
+
+  wireTabs();
+  view.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => { plusStatus = b.dataset.st; loadPlus(); }));
+  view.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
+    const id = b.dataset.id;
+    const act = b.dataset.act;
+    const durEl = view.querySelector(`[data-dur="${id}"]`);
+    const duration = durEl ? durEl.value : 'month';
+    if (act === 'reject' && !confirm('ترفض الطلب ده؟')) return;
+    b.disabled = true;
+    try {
+      await api('/api/admin/plus/decide', { method: 'POST', body: { id: Number(id), action: act, duration } });
+      toastMini(act === 'activate' ? 'اتفعّل ✓' : 'اترفض');
+      await loadPlus();
+    } catch (ex) {
+      alert(ex.message);
+      b.disabled = false;
+    }
+  }));
+}
+
+function toastMini(msg) {
+  const el = document.createElement('div');
+  el.textContent = msg;
+  el.style.cssText = 'position:fixed;inset-inline:16px;bottom:16px;max-width:420px;margin:0 auto;background:#111;color:#fff;padding:10px 14px;border-radius:10px;text-align:center;font-weight:700;z-index:99';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1800);
+}
+
+async function loadSettings() {
+  view.innerHTML = '<div class="loading">لحظة…</div>';
+  let data;
+  try { data = await api('/api/admin/settings'); } catch (ex) {
+    if (ex.status === 401) return loginScreen();
+    view.innerHTML = `<div class="card">${esc(ex.message)}</div>`;
+    return;
+  }
+  const p = data.plus;
+  view.innerHTML = `
+    <h1>الإعدادات</h1>
+    ${tabsHtml()}
+    <div class="card">
+      <h2>مسابقة بلس</h2>
+      <form id="plusSettings">
+        <div class="field"><label for="price">السعر (جنيه)</label>
+          <input id="price" type="number" min="0" step="1" value="${esc(String(p.price))}"></div>
+        <div class="field"><label for="payUrl">لينك الدفع (إنستاباي)</label>
+          <input id="payUrl" type="url" dir="ltr" value="${esc(p.payUrl)}"></div>
+        <p class="muted">التغيير بيظهر في التطبيق على طول من غير نشر. المعرّف: <bdi>${esc(p.payHandle)}</bdi></p>
+        <p class="err" id="serr"></p>
+        <button class="btn" type="submit">احفظ</button>
+      </form>
+    </div>`;
+  wireTabs();
+  view.querySelector('#plusSettings').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    try {
+      await api('/api/admin/settings', { method: 'POST', body: {
+        price: Number(view.querySelector('#price').value),
+        payUrl: view.querySelector('#payUrl').value.trim(),
+      } });
+      toastMini('اتحفظ ✓');
+    } catch (ex) {
+      view.querySelector('#serr').textContent = ex.message;
+    } finally { btn.disabled = false; }
   });
 }
 
