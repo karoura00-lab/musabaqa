@@ -260,12 +260,12 @@ function renderQuestion(child) {
         <span class="pill">${esc(topicMeta(r.topic).name)} · ${esc(levelName(r.level))}</span>
         <span class="pill">سؤال ${num(r.index + 1)} من ${num(r.total)}</span>
       </div>
-      <div class="bar"><i id="pbar" style="width:${pct}%"></i></div>
+      <div class="progress"><i id="pbar" style="width:${pct}%"></i></div>
       <div class="qmeta">
-        <span>⭐ ${num(r.points)} نقطة</span>
-        <span>🔥 سلسلة ${num(r.streak)}</span>
+        <span class="coin">⭐ ${num(r.points)} نقطة</span>
+        <span class="streak">🔥 سلسلة ${num(r.streak)}</span>
       </div>
-      <div class="timerbar"><i id="tbar"></i></div>
+      <div class="stage"><div class="ring" id="ring"><span id="ringNum">${num(r.timer)}</span></div></div>
       <div class="prompt"><div class="ask">${esc(q.prompt)}</div></div>
       <div class="choices" id="choices">
         ${q.choices.map((c, i) => `<button class="choice" data-c="${esc(c)}"><span class="cn">${num(i + 1)}</span>${esc(c)}</button>`).join('')}
@@ -274,15 +274,17 @@ function renderQuestion(child) {
       <p class="muted" id="explain"></p>
     </div>`;
 
-  const tbar = document.getElementById('tbar');
+  const ring = document.getElementById('ring');
+  const ringNum = document.getElementById('ringNum');
   const started = Date.now();
   const total = r.timer * 1000;
   r.locked = false;
   state.timer = setInterval(() => {
     const left = total - (Date.now() - started);
     const p = Math.max(0, left / total);
-    if (tbar) tbar.style.width = (p * 100) + '%';
-    if (tbar) tbar.className = p < 0.3 ? 'low' : '';
+    if (ring) ring.style.setProperty('--p', String(Math.round(p * 100)));
+    if (ring) ring.classList.toggle('low', p < 0.3);
+    if (ringNum) ringNum.textContent = num(Math.max(0, Math.ceil(left / 1000)));
     if (left <= 0) {
       stopTimer();
       if (!r.locked) answer('', true);
@@ -479,6 +481,7 @@ async function route() {
       if (me.ok) state.user = (await me.json()).user;
     }
 
+    syncTabs(hash);
     if (hash === '#/' || hash === '') return viewLanding();
     if (hash === '#/signup') return viewSignup();
 
@@ -498,6 +501,26 @@ async function route() {
     if (err.status === 401) { state.user = null; location.hash = '#/'; return; }
     view.innerHTML = `<div class="card"><h2>حصل خطأ</h2><p class="muted">${esc(err.message)}</p>
       <a class="btn ghost" href="#/dashboard">جرّب تاني</a></div>`;
+  }
+}
+
+function syncTabs(hash) {
+  const bar = document.getElementById('tabbar');
+  if (!bar) return;
+  bar.hidden = !state.user;
+  bar.querySelectorAll('a[data-tab]').forEach((a) => {
+    const on = (a.dataset.tab === 'home' && hash === '#/dashboard') || (a.dataset.tab === 'family' && hash === '#/family');
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  const out = document.getElementById('tabOut');
+  if (out && !out.dataset.wired) {
+    out.dataset.wired = '1';
+    out.addEventListener('click', async () => {
+      await api('signout', { method: 'POST' }).catch(() => {});
+      state.user = null;
+      location.hash = '#/';
+      syncTabs('#/');
+    });
   }
 }
 
