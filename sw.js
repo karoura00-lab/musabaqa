@@ -1,6 +1,6 @@
 // مسابقة service worker: the app opens without a connection and the last screens
 // stay available. Sending an answer still needs the network.
-const VERSION = 'musabaqa-v2';
+const VERSION = 'musabaqa-v3';
 const SHELL = 'musabaqa-shell-' + VERSION;
 const DATA = 'musabaqa-data-' + VERSION;
 const SHELL_FILES = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest',
