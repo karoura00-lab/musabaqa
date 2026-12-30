@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#6d1f2c">
+<title>مسابقة — لوحة المتابعة</title>
+<link rel="stylesheet" href="/styles.css">
+<style>
+  main { max-width: 1100px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--paper); }
+  th, td { text-align: right; padding: 10px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 700; }
+  td.email { font-family: 'Segoe UI', Arial, sans-serif; direction: ltr; text-align: right; }
+  .wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+  .stat { flex: 1; min-width: 130px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .stat b { display: block; font-size: 26px; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .tools { display: flex; gap: 8px; margin: 10px 0; }
+  .tools input { flex: 1; }
+  #login { max-width: 380px; margin: 40px auto; }
+</style>
+</head>
+<body>
+<div class="shell">
+<header class="top">
+  <a class="brand" href="/">
+    <span class="arch"><i></i></span>
+    <span><b>مسابقة</b><span>لوحة المتابعة</span></span>
+  </a>
+  <div class="stairs" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+</header>
+<main id="view"><div class="loading">لحظة…</div></main>
+</div>
+<script type="module">
+const view = document.getElementById('view');
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (d) => { if (!d) return '—'; return new Date(d).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+const num = (n) => String(n == null ? 0 : n).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+const TOPIC_NAMES = { math: 'رياضيات', science: 'علوم', arabic: 'لغة عربية', general: 'معلومات عامة' };
+let query = '';
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(data.error || 'مشكلة'); e.status = res.status; throw e; }
+  return data;
+}
+
+function loginScreen(message = '') {
+  view.innerHTML = `
+    <form class="card" id="login">
+      <h1 style="margin-top:0">لوحة المتابعة</h1>
+      <p class="muted">كلمة السر بتتغير من إعدادات السيرفر، ومش موجودة في الكود.</p>
+      <div class="field"><label for="pw">كلمة السر</label>
+        <input id="pw" type="password" autocomplete="current-password" required></div>
+      <p class="err" id="err">${esc(message)}</p>
+      <button class="btn" type="submit">ادخل</button>
+    </form>`;
+  view.querySelector('#login').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = view.querySelector('#err');
+    err.textContent = '';
+    try {
+      await api('/api/admin/login', { method: 'POST', body: { password: view.querySelector('#pw').value } });
+      load();
+    } catch (ex) {
+      err.textContent = ex.status === 401 ? 'الباسورد غلط.' : ex.message;
+    }
+  });
+}
+
+async function load() {
+  view.innerHTML = '<div class="loading">لحظة…</div>';
+  let data;
+  try {
+    data = await api('/api/admin/users');
+  } catch (ex) {
+    if (ex.status === 401) return loginScreen();
+    view.innerHTML = `<div class="card">${esc(ex.message)}</div>`;
+    return;
+  }
+  const t = data.totals;
+  const q = query.trim().toLowerCase();
+  const users = q ? data.users.filter((u) => (u.email || '').toLowerCase().includes(q) || (u.name || '').toLowerCase().includes(q)) : data.users;
+
+  view.innerHTML = `
+    <h1>المستخدمين</h1>
+    <div class="stats">
+      <div class="stat"><b>${num(t.users)}</b><span>مسجل</span></div>
+      <div class="stat"><b>${num(t.new7)}</b><span>جديد آخر ٧ أيام</span></div>
+      <div class="stat"><b>${num(t.active7)}</b><span>نشط آخر ٧ أيام</span></div>
+      <div class="stat"><b>${num(t.children)}</b><span>طفل</span></div>
+      <div class="stat"><b>${num(t.runs)}</b><span>جولة خلصت</span></div>
+      <div class="stat"><b>${num(t.runs7)}</b><span>جولة آخر ٧ أيام</span></div>
+      <div class="stat"><b>${num(t.points)}</b><span>نقطة</span></div>
+    </div>
+    <div class="card">
+      <h2>المواضيع</h2>
+      ${(data.byTopic || []).map((b) => `<div class="sess"><span>${esc(TOPIC_NAMES[b.topic] || b.topic)}</span>
+        <span class="muted">${num(b.runs)} جولة</span><span class="badge ok">${num(b.avg_score)}%</span></div>`).join('') || '<p class="muted">لسه مفيش جولات.</p>'}
+    </div>
+    <div class="tools">
+      <input id="q" placeholder="دوّر بالإيميل أو الاسم" value="${esc(query)}">
+      <button class="btn ghost small" id="reload">تحديث</button>
+      <button class="btn ghost small" id="logout">خروج</button>
+    </div>
+    <div class="wrap">
+      <table>
+        <thead><tr><th>الإيميل</th><th>الاسم</th><th>التسجيل</th><th>آخر نشاط</th><th>أطفال</th><th>جولات</th><th>نقاط</th></tr></thead>
+        <tbody>
+          ${users.map((u) => `<tr>
+            <td class="email">${esc(u.email)}</td>
+            <td>${esc(u.name)}</td>
+            <td>${fmt(u.created_at)}</td>
+            <td>${fmt(u.last_activity || u.last_seen)}</td>
+            <td>${num(u.children)}</td>
+            <td>${num(u.runs)}</td>
+            <td>${num(u.points)}</td>
+          </tr>`).join('') || '<tr><td colspan="7" class="muted">مفيش نتايج.</td></tr>'}
+        </tbody>
+      </table>
+    </div>`;
+
+  view.querySelector('#q').addEventListener('input', (e) => {
+    query = e.target.value;
+    clearTimeout(window.__t);
+    window.__t = setTimeout(load, 350);
+  });
+  view.querySelector('#reload').addEventListener('click', load);
+  view.querySelector('#logout').addEventListener('click', async () => {
+    await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
+    loginScreen();
+  });
+}
+
+load();
+</script>
+</body>
+</html>
