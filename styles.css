@@ -218,3 +218,5 @@ hr.sep{border:0;border-top:3px dashed var(--line);margin:18px 0}
 .formgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .formgrid .full{grid-column:1/-1}
 @media (max-width:420px){.prompt .ask{font-size:21px}.choice{font-size:17px}.ring{width:84px;height:84px}}
+
+.tabbar[hidden]{display:none!important}
