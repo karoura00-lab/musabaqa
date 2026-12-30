@@ -178,3 +178,13 @@ footer.foot{text-align:center;color:var(--muted);font-size:13px;padding:22px 0 0
 .formgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .formgrid .full{grid-column:1/-1}
 @media (max-width:420px){.topics{grid-template-columns:1fr 1fr}.prompt .ask{font-size:20px}.choice{font-size:16px}}
+
+/* kid cards wrap cleanly on narrow phones */
+.kid{flex-wrap:wrap}
+.kid .who{flex:1 1 130px}
+.kid .who .muted{display:block;line-height:1.6}
+.kidBtns{display:flex;gap:8px;flex:0 0 auto}
+@media (max-width:470px){
+  .kidBtns{width:100%}
+  .kidBtns .btn{flex:1}
+}
