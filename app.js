@@ -119,8 +119,10 @@ function kidRow(c) {
         <b>${esc(c.name)}</b>
         <span class="muted">${num(c.points)} نقطة · ${num(c.runs)} جولة · أفضل نتيجة ${num(c.best)}%</span>
       </div>
-      <a class="btn gold small" href="#/play/${c.id}">العب</a>
-      <a class="btn ghost small" href="#/child/${c.id}">التقدّم</a>
+      <div class="kidBtns">
+        <a class="btn gold small" href="#/play/${c.id}">العب</a>
+        <a class="btn ghost small" href="#/child/${c.id}">التقدّم</a>
+      </div>
     </div>`;
 }
 
