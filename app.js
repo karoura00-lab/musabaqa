@@ -144,6 +144,7 @@ function viewLanding() {
       </form>
       <hr class="sep">
             <a class="btn ghost" href="/api/auth/google/start" style="display:block;text-align:center;margin:10px 0">الدخول بحساب جوجل</a>
+            <a class="btn ghost" href="https://karoura-apps.vercel.app/?app=musabaqa" style="display:block;text-align:center;margin:10px 0">دخول بحساب واحد لكل التطبيقات</a>
 <p class="muted">ما عندكش حساب؟ <a href="#/signup">اعمل حساب جديد</a></p>
       <p class="muted">عايز تجرّب بسرعة؟ حساب العرض <bdi><b>demo@musabaqa.app</b></bdi> وكلمة السر <bdi><b>demo1234</b></bdi></p>
     </div>`;
@@ -779,7 +780,17 @@ route();
 // PWA: installable app shell for مسابقة.
 let INSTALL_PROMPT = null;
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+  // لو النسخة الجديدة من الـservice worker خدت مكان القديمة، نعمل تحديث مرة واحدة
+  // عشان الصفحة تفتح على الكود الجديد من غير ما المستخدم يعمل حاجة.
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloaded) return;
+    swReloaded = true;
+    location.reload();
+  });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').then((reg) => reg.update()).catch(() => {});
+  });
 }
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();

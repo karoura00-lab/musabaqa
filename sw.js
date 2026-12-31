@@ -1,6 +1,6 @@
 // مسابقة service worker: the app opens without a connection and the last screens
 // stay available. Sending an answer still needs the network.
-const VERSION = 'musabaqa-v7';
+const VERSION = 'musabaqa-v8';
 const SHELL = 'musabaqa-shell-' + VERSION;
 const DATA = 'musabaqa-data-' + VERSION;
 const SHELL_FILES = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest',
@@ -71,6 +71,12 @@ self.addEventListener('fetch', (event) => {
       const shell = await caches.open(SHELL);
       return (await shell.match('/offline.html')) || new Response('offline', { status: 503 });
     }));
+    return;
+  }
+  // ملفات الكود بتتجاب من الشبكة الأول، عشان أي نشر جديد يبان من أول فتحة،
+  // والكاش بيبقى احتياطي وقت مفيش نت بس.
+  if (/\/(app\.js|styles\.css|index\.html|admin\.html|download\.html)$/.test(url.pathname)) {
+    event.respondWith(networkFirst(req, SHELL).catch(() => new Response('', { status: 504 })));
     return;
   }
   event.respondWith(cacheFirst(req, SHELL).catch(() => new Response('', { status: 504 })));
