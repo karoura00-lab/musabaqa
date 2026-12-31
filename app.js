@@ -143,7 +143,8 @@ function viewLanding() {
         <button class="btn" type="submit">ادخل</button>
       </form>
       <hr class="sep">
-      <p class="muted">ما عندكش حساب؟ <a href="#/signup">اعمل حساب جديد</a></p>
+            <a class="btn ghost" href="/api/auth/google/start" style="display:block;text-align:center;margin:10px 0">الدخول بحساب جوجل</a>
+<p class="muted">ما عندكش حساب؟ <a href="#/signup">اعمل حساب جديد</a></p>
       <p class="muted">عايز تجرّب بسرعة؟ حساب العرض <bdi><b>demo@musabaqa.app</b></bdi> وكلمة السر <bdi><b>demo1234</b></bdi></p>
     </div>`;
 
